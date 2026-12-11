@@ -165,13 +165,14 @@ if (!existsSync(wranglerPath)) {
 
 const deployScript = path.join(websiteRoot, "tools", "deploy-cloudflare.mjs");
 warnIfMissingText(deployScript, [
-  config.cloudflare?.apiTokenEnv,
-  config.cloudflare?.accountIdEnv,
+  config.cloudflare?.apiTokenCredential,
+  "D:/Config/cloudflare.json",
+  "credential_store.ps1",
 ], "deploy script");
 
 const cacheScript = path.join(websiteRoot, "tools", "purge-cloudflare-cache.mjs");
 warnIfMissingText(cacheScript, [
-  config.cloudflare?.apiTokenEnv,
+  config.cloudflare?.apiTokenCredential,
   config.cloudflare?.zoneId,
 ], "cache purge script");
 
@@ -198,8 +199,8 @@ for (const instructionFile of agentInstructionFiles) {
 
 const deploymentDocPath = path.join(websiteRoot, config.governance?.deploymentRunbook ?? "");
 warnIfMissingText(deploymentDocPath, [
-  config.cloudflare?.apiTokenEnv,
-  config.cloudflare?.accountIdEnv,
+  config.cloudflare?.apiTokenCredential,
+  "Windows Credential Manager",
   "npm run deploy:dad",
 ], "deployment runbook");
 

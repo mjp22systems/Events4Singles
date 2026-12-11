@@ -16,8 +16,17 @@ const nextConfig: NextConfig = {
     ],
   },
   async headers() {
-    // Pages that show different content based on admin cookie must never be cached.
+    // Keep browser-facing protections consistent without changing page content or behavior.
     return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        ],
+      },
       {
         source: "/site.css",
         headers: [{ key: "Cache-Control", value: "no-cache, max-age=0, must-revalidate" }],

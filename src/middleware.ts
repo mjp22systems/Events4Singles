@@ -38,7 +38,12 @@ const clerkProtectedMiddleware = clerkMiddleware(async (_auth, req) => handleRed
 // Next 16 proxy.ts packaging. proxy.ts builds locally but fails Cloudflare deploy.
 export default function middleware(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = new URL(req.url);
-  if (pathname.startsWith("/portal") || pathname.startsWith("/api/portal")) {
+  if (
+    pathname.startsWith("/portal") ||
+    pathname.startsWith("/api/portal") ||
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/api/admin")
+  ) {
     return clerkProtectedMiddleware(req, event);
   }
   return handleRedirects(req);

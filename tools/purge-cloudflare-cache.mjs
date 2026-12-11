@@ -1,10 +1,24 @@
-const token = process.env.CLOUDFLARE_API_TOKEN_DAD;
-const zoneId = process.env.CLOUDFLARE_ZONE_ID_DAD ?? "c5fe90c1608ef88a0dca1e1cb96bcf2c";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
-process.env.NODE_TLS_REJECT_UNAUTHORIZED ??= "0";
+const projectConfig = JSON.parse(readFileSync(new URL("../project.config.json", import.meta.url), "utf8"));
+const tokenRef = projectConfig.cloudflare.apiTokenCredential;
+const zoneId = projectConfig.cloudflare.zoneId;
+let token;
+try {
+  token = execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "D:\\Config\\credential_store.ps1", "-Action", "Get", "-Name", tokenRef], {
+    encoding: "utf8",
+    windowsHide: true,
+  }).trim();
+} catch {
+  console.error("Events4Singles Cloudflare credential is missing from Windows Credential Manager.");
+  process.exit(1);
+}
+
+process.env.NODE_USE_SYSTEM_CA ??= "1";
 
 if (!token) {
-  console.error("Missing CLOUDFLARE_API_TOKEN_DAD. This Dad-account env var is required to purge cache.");
+  console.error("Events4Singles Cloudflare credential is missing from Windows Credential Manager.");
   process.exit(1);
 }
 

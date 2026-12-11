@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { verifyAdminToken, SESSION_COOKIE } from "@/lib/admin-auth-edge";
+import { requireAdmin } from "@/lib/require-admin";
 import { getD1 } from "@/lib/db";
 import { VALID_LISTING_TYPES, normalizeListingType } from "@/lib/listing-types";
 
@@ -28,11 +27,8 @@ export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!token || !(await verifyAdminToken(token))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const unauth = await requireAdmin();
+  if (unauth) return unauth;
 
   const { id } = await params;
   const listingId = parseInt(id, 10);

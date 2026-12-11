@@ -1,7 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { getProfileData } from "@/lib/data";
 import ListingCard from "@/components/listing-card";
 import OnlineCard from "@/components/online-card";
@@ -11,7 +10,7 @@ import BackLink from "@/components/back-link";
 import { PublicMain } from "@/components/public-page";
 import { pageMetadata } from "@/lib/seo";
 import { toUrlSlug, toProfileSlug, slugToLabel } from "@/lib/constants";
-import { verifyAdminToken, SESSION_COOKIE } from "@/lib/admin-auth";
+import { hasAdminConsoleAccess } from "@/lib/clerk-admin";
 import { eventPath } from "@/lib/event-slugs";
 import { eventDescriptionExcerpt } from "@/lib/event-text";
 import { inferListingDisplayType, listingDisplayTypeConfig, normalizeListingType } from "@/lib/listing-types";
@@ -167,9 +166,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
   const directoryPager = profileData.directoryPager;
   if (!business && listings.length === 0) notFound();
 
-  const cookieStore = await cookies();
-  const adminToken = cookieStore.get(SESSION_COOKIE)?.value;
-  const isAdmin = adminToken ? await verifyAdminToken(adminToken) : false;
+  const isAdmin = await hasAdminConsoleAccess();
 
   const primary = listings[0] ?? null;
   const name = business?.name || primary?.business_name || primary?.title || "Profile";

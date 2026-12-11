@@ -20,8 +20,8 @@
     "databaseName": "events4singles",
     "databaseId": "0359c4e2-60ac-4037-8e56-f661971bd31a",
     "zoneId": "c5fe90c1608ef88a0dca1e1cb96bcf2c",
-    "apiTokenEnv": "CLOUDFLARE_API_TOKEN_DAD",
-    "accountIdEnv": "CLOUDFLARE_ACCOUNT_ID_DAD"
+    "apiTokenCredential": "cloudflare.project.events4singles.production",
+    "accountIdSource": "D:/Config/cloudflare.json:accounts.dad.account_id"
   },
   "domains": {
     "production": "https://events4singles.com",
@@ -68,6 +68,8 @@
   },
   "commands": {
     "dev": "next dev --port 10400",
+    "cfTypes": "wrangler types --env-interface=CloudflareEnv",
+    "cloudflareCheck": "node tools/verify-cloudflare-access.mjs",
     "deploy": "node tools/deploy-cloudflare.mjs",
     "cachePurge": "node tools/purge-cloudflare-cache.mjs",
     "memoryRefresh": "node tools/refresh-project-memory.mjs",

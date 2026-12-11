@@ -227,17 +227,17 @@ export async function getListingsForAccount(businessId: string | number) {
   return rows.results;
 }
 
-export async function getEventsForAccount(businessId: string) {
+export async function getEventsForAccount(accountId: string) {
   const d = await db();
   const rows = await d
     .prepare(
       `SELECT id, title, starts_at, city, status, source
        FROM events
-       WHERE submitted_by = ? OR source = 'advertiser'
+       WHERE account_id = ?
        ORDER BY starts_at DESC
        LIMIT 50`
     )
-    .bind(businessId)
+    .bind(accountId)
     .all();
   return rows.results;
 }

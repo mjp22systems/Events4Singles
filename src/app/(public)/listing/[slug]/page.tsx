@@ -1,14 +1,13 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { getListingById, getListingBySlug, getListingPlacements, getBusinessListings } from "@/lib/data";
 import { toUrlSlug, idFromListingSlug, slugToLabel, toProfileSlug, toListingSlug } from "@/lib/constants";
 import ListingCard from "@/components/listing-card";
 import BackLink from "@/components/back-link";
 import { PublicMain } from "@/components/public-page";
 import { cleanDescription, pageMetadata } from "@/lib/seo";
-import { verifyAdminToken, SESSION_COOKIE } from "@/lib/admin-auth";
+import { hasAdminConsoleAccess } from "@/lib/clerk-admin";
 import AdminEditDrawer from "@/components/admin-edit-drawer";
 import type { Listing } from "@/lib/types";
 
@@ -86,9 +85,7 @@ export default async function ListingPage({ params }: Props) {
   const canonicalSlug = canonicalListingSlug(listing);
   if (slug !== canonicalSlug) redirect(`/listing/${canonicalSlug}`);
 
-  const cookieStore = await cookies();
-  const adminToken = cookieStore.get(SESSION_COOKIE)?.value;
-  const isAdmin = adminToken ? await verifyAdminToken(adminToken) : false;
+  const isAdmin = await hasAdminConsoleAccess();
 
   const title = listing.business_name || listing.title;
   const phone = listing.phone;

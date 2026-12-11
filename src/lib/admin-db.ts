@@ -1032,6 +1032,22 @@ export async function getAdminAccountById(accountId: string): Promise<AdminAccou
   return row ?? null;
 }
 
+export async function getAdminAccountByClerkUserId(clerkUserId: string): Promise<AdminAccountProfile | null> {
+  const db = await getD1();
+  if (!(await tableHasColumn("advertiser_accounts", "account_role"))) return null;
+  const row = await db
+    .prepare(
+      `SELECT id, clerk_user_id, display_name, portal_email, billing_email,
+              account_role, plan, sub_status, created_at, updated_at
+       FROM advertiser_accounts
+       WHERE clerk_user_id = ? AND account_role IN ('super_admin', 'admin')
+       LIMIT 1`
+    )
+    .bind(clerkUserId)
+    .first<AdminAccountProfile>();
+  return row ?? null;
+}
+
 export async function findAdminAccountForLogin(): Promise<AdminAccountProfile | null> {
   const db = await getD1();
   const hasAccountRole = await tableHasColumn("advertiser_accounts", "account_role");

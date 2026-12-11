@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
-import { getAdminSession, SESSION_COOKIE } from "@/lib/admin-auth";
-import { findAdminAccountForLogin, getAdminAccountById } from "@/lib/admin-db";
+import { redirect } from "next/navigation";
+import { getClerkAdminContext, hasRequiredAdminMfa } from "@/lib/clerk-admin";
 
 export const metadata: Metadata = { title: "Admin Profile" };
 export const dynamic = "force-dynamic";
@@ -22,14 +21,12 @@ function formatRole(value: string | null | undefined) {
 }
 
 export default async function AdminProfilePage() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE)?.value;
-  const session = token ? await getAdminSession(token) : null;
-  const account = session?.accountId
-    ? await getAdminAccountById(session.accountId)
-    : await findAdminAccountForLogin();
-  const displayName = account?.display_name ?? session?.displayName ?? "Admin";
-  const email = account?.portal_email ?? account?.billing_email ?? session?.email ?? "Not set";
+  const admin = await getClerkAdminContext();
+  if (!admin) redirect("/admin/login");
+  const { user, account } = admin;
+  if (!hasRequiredAdminMfa(user)) redirect("/admin/security");
+  const displayName = account.display_name ?? user.fullName ?? "Admin";
+  const email = account.portal_email ?? account.billing_email ?? user.primaryEmailAddress?.emailAddress ?? "Not set";
 
   return (
     <>
@@ -50,45 +47,32 @@ export default async function AdminProfilePage() {
           <div>
             <span className="a-label">Account role</span>
             <p className="a-inline-0ad5d5dc" >
-              <span className={`a-badge ${account?.account_role === "super_admin" ? "a-badge-active" : "a-badge-paused"}`}>
-                {formatRole(account?.account_role)}
+              <span className="a-badge a-badge-active">
+                {formatRole(account.account_role)}
               </span>
             </p>
           </div>
           <div>
             <span className="a-label">Auth model</span>
             <p className="a-inline-b12c8a54" >
-              Admin console uses the shared admin password and links the session to an admin user record when available.
+              Admin console uses Clerk authentication with an authenticator app and backup codes.
             </p>
           </div>
           <div>
             <span className="a-label">Session</span>
             <p className="a-inline-0ad5d5dc" >
-              <span className={`a-badge ${session ? "a-badge-active" : "a-badge-deleted"}`}>
-                {session ? "Active" : "Missing"}
+              <span className="a-badge a-badge-active">
+                MFA enabled
               </span>
             </p>
           </div>
-          {account && (
-            <div className="admin-user-detail-readonly">
-              <div>
-                <span>Account ID</span>
-                <code>{account.id}</code>
-              </div>
-              <div>
-                <span>Clerk ID</span>
-                <code>{account.clerk_user_id}</code>
-              </div>
-              <div>
-                <span>Created</span>
-                <strong>{formatDate(account.created_at)}</strong>
-              </div>
-              <div>
-                <span>Updated</span>
-                <strong>{formatDate(account.updated_at)}</strong>
-              </div>
-            </div>
-          )}
+          <div className="admin-user-detail-readonly">
+            <div><span>Clerk ID</span><code>{user.id}</code></div>
+            <div><span>Account created</span><strong>{formatDate(new Date(user.createdAt).toISOString())}</strong></div>
+          </div>
+          <div className="admin-profile-security-link">
+            <a href="/admin/security">Manage sign-in security and recovery codes</a>
+          </div>
         </div>
       </div>
     </>

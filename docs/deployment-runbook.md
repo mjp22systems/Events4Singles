@@ -45,11 +45,11 @@ Leaving `E2E_BASE_URL` unset lets Playwright start and stop the local server its
 
 ## Cloudflare
 
-Use only the Dad account environment variables:
+Use only the central Dad account metadata and the project credential:
 
 ```powershell
-CLOUDFLARE_API_TOKEN_DAD
-CLOUDFLARE_ACCOUNT_ID_DAD
+cloudflare.project.events4singles.production
+D:\Config\cloudflare.json → accounts.dad.account_id
 ```
 
 Do not use browser login state as the deployment authority. Do not deploy with plain `wrangler deploy` from a dirty workspace.
@@ -58,14 +58,7 @@ Do not use browser login state as the deployment authority. Do not deploy with p
 
 Every schema change needs a committed migration file. Apply locally first, then apply remotely only as part of a release checkpoint.
 
-Before remote migration work, export the remote D1 database:
-
-```powershell
-$env:CLOUDFLARE_API_TOKEN = $env:CLOUDFLARE_API_TOKEN_DAD
-$env:CLOUDFLARE_ACCOUNT_ID = $env:CLOUDFLARE_ACCOUNT_ID_DAD
-$env:NODE_TLS_REJECT_UNAUTHORIZED = "0"
-npx wrangler d1 export events4singles --remote --output ..\events4singles-d1-backup.sql
-```
+Before remote migration work, export the remote D1 database through the approved project helper, which reads its token from Windows Credential Manager and injects it only for the child process. Keep the resulting SQL backup out of Git.
 
 ## Generated Files
 

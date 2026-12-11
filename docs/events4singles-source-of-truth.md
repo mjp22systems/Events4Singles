@@ -1,6 +1,6 @@
 # Events4Singles Source Of Truth
 
-Last updated: 2026-08-29
+Last updated: 2026-12-10
 
 ## Operational Source Of Truth
 
@@ -105,10 +105,10 @@ Treat this file as the human-readable decision source. Treat the render/data doc
 
 ## Deploy And Cache Access
 
-Cloudflare access is through API-token environment variables, not browser login:
+Cloudflare project credentials live in Windows Credential Manager and are read by the deploy helpers:
 
-- `CLOUDFLARE_API_TOKEN_DAD`
-- `CLOUDFLARE_ACCOUNT_ID_DAD`
+- Credential reference: `cloudflare.project.events4singles.production`
+- Account ID source: `D:\Config\cloudflare.json` → `accounts.dad.account_id`
 - Zone ID for `events4singles.com`: `c5fe90c1608ef88a0dca1e1cb96bcf2c`
 
 Do not treat `wrangler whoami` failure as proof deploy/cache access is unavailable. This machine may not be browser-authenticated, but token-backed Cloudflare API access exists.
@@ -118,11 +118,30 @@ Preferred commands:
 ```powershell
 npm run deploy:dad
 npm run cache:purge
+npm run cloudflare:check
 ```
 
-`npm run deploy:dad` maps the Dad env vars to Wrangler's expected `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, runs `npm run build:cf`, and deploys. It also sets `NODE_TLS_REJECT_UNAUTHORIZED=0` for this local Windows environment because Wrangler's Node fetch can fail here with a local certificate-chain/proxy mismatch.
+`npm run cloudflare:check` verifies the project credential, account, Worker, and D1 resource using read-only API requests. Its output never includes the credential value.
+
+`npm run deploy:dad` reads the token from Windows Credential Manager, loads the Dad account ID from `D:\Config\cloudflare.json`, maps both into Wrangler's process environment, runs the build and smoke-check sequence, then deploys. It uses Node's system certificate store (`NODE_USE_SYSTEM_CA=1`) rather than disabling TLS certificate validation.
 
 `npm run cache:purge` purges Cloudflare cache directly through the Cloudflare API. Use it after deploys or when live pages appear stale. Do not solve cache visibility by multiplying stylesheet filenames.
+
+## Admin Authentication Guardrails
+
+- Admin routes and APIs authenticate through Clerk and require a matching `advertiser_accounts` record with `account_role` set to `admin` or `super_admin`; authorization fails closed if the role column or matching account is missing.
+- Every admin page, API, and public admin-edit affordance requires an authenticator app (TOTP) and generated backup codes. Users who do not meet the requirement are sent to `/admin/security` to enroll before entering the console.
+- Do not turn on Clerk's application-wide “Require multi-factor authentication” setting for this shared Clerk instance unless MFA is intentionally required for advertiser accounts too. The code enforces MFA for admins only.
+- Clerk production MFA requires an eligible paid plan. Enable the TOTP authenticator and backup-code methods in the Clerk Dashboard. Assign the admin role only to the intended administrator account(s).
+- The previous shared admin-password login endpoint and custom session-token authorization have been removed from the active admin flow. Remove the unused `ADMIN_PASSWORD_HASH` and `ADMIN_SESSION_SECRET` deployment secrets after the Clerk flow is verified in production.
+- The app adds `nosniff`, frame denial, a strict cross-origin referrer policy, and disables browser camera, microphone, and geolocation access by default. Stripe webhook request bodies are capped at 1 MiB before signature parsing. These changes are local and not yet deployed.
+- Advertiser event-list helpers must scope queries by `account_id`; never use a global `source = 'advertiser'` filter for account data.
+
+## Stripe Webhook Guardrails
+
+- Webhook signatures require a timestamp within 5 minutes and accept any valid `v1` signature in Stripe's rotation header.
+- Webhook event IDs are recorded only after account-state updates succeed, so transient D1 failures return `500` and allow Stripe to retry. Signature and payload failures return `400`.
+- Live Stripe price IDs, webhook delivery, refunds, and checkout-to-placement activation still require production verification.
 
 ## Platform Direction
 

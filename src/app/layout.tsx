@@ -70,8 +70,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   `;
 
   return (
-    <ClerkProvider>
-      <html lang="en-AU" suppressHydrationWarning>
+    <html lang="en-AU" suppressHydrationWarning>
         <head>
           <script id="e4s-scroll-restoration-init" dangerouslySetInnerHTML={{ __html: scrollRestorationScript }} />
           <link rel="preload" href="/fonts/hanken-grotesk-latin.woff2" as="font" type="font/woff2" crossOrigin="" />
@@ -101,7 +100,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </head>
         <body className="e4s-fixed-header" suppressHydrationWarning>
           <script id="e4s-nav-state-init" dangerouslySetInnerHTML={{ __html: navStateScript }} />
-          {children}
+          <ClerkProvider>{children}</ClerkProvider>
           <Script src="https://www.googletagmanager.com/gtag/js?id=G-N9P8LGTB68" strategy="afterInteractive" />
           <Script id="gtag-init" strategy="afterInteractive">{`
             window.dataLayer = window.dataLayer || [];
@@ -110,7 +109,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             gtag('config', 'G-N9P8LGTB68');
           `}</Script>
         </body>
-      </html>
-    </ClerkProvider>
+    </html>
   );
 }

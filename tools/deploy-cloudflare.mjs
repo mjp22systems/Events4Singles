@@ -1,7 +1,17 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
-const token = process.env.CLOUDFLARE_API_TOKEN_DAD;
-const account = process.env.CLOUDFLARE_ACCOUNT_ID_DAD;
+const account = JSON.parse(readFileSync("D:/Config/cloudflare.json", "utf8")).accounts.dad.account_id;
+let token;
+try {
+  token = execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "D:\\Config\\credential_store.ps1", "-Action", "Get", "-Name", "cloudflare.project.events4singles.production"], {
+    encoding: "utf8",
+    windowsHide: true,
+  }).trim();
+} catch {
+  console.error("Events4Singles Cloudflare credential is missing from Windows Credential Manager.");
+  process.exit(1);
+}
 
 function capture(command, args) {
   const result = spawnSync(command, args, {
@@ -46,9 +56,7 @@ function assertCleanReleaseState() {
 }
 
 if (!token || !account) {
-  console.error(
-    "Missing CLOUDFLARE_API_TOKEN_DAD or CLOUDFLARE_ACCOUNT_ID_DAD. These Dad-account env vars are the deploy source of truth."
-  );
+  console.error("Events4Singles Cloudflare credential or account metadata is missing from D:\\Config.");
   process.exit(1);
 }
 
@@ -63,7 +71,7 @@ function run(command, args) {
       E4S_NEXT_BUILD_CPUS: process.env.E4S_NEXT_BUILD_CPUS ?? "1",
       // This Windows machine has a local certificate-chain issue with Wrangler's fetch.
       // Direct Cloudflare API calls work; this keeps Wrangler deploys unblocked here.
-      NODE_TLS_REJECT_UNAUTHORIZED: process.env.NODE_TLS_REJECT_UNAUTHORIZED ?? "0",
+      NODE_USE_SYSTEM_CA: process.env.NODE_USE_SYSTEM_CA ?? "1",
     },
   });
 

@@ -1,24 +1,19 @@
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getAdminSession, SESSION_COOKIE } from "@/lib/admin-auth";
-import { findAdminAccountForLogin, getAdminAccountById } from "@/lib/admin-db";
+import { getClerkAdminContext, hasRequiredAdminMfa } from "@/lib/clerk-admin";
 import SideNav from "@/components/admin/side-nav";
 import Link from "next/link";
 import AdminThemeToggle from "@/components/admin/theme-toggle";
+import { SignOutButton } from "@clerk/nextjs";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminShellLayout({ children }: { children: React.ReactNode }) {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE)?.value;
-  const session = token ? await getAdminSession(token) : null;
-  if (!session) {
+  const admin = await getClerkAdminContext();
+  if (!admin) {
     redirect("/admin/login");
   }
-  const account = session.accountId
-    ? await getAdminAccountById(session.accountId)
-    : await findAdminAccountForLogin();
-  const displayName = account?.display_name ?? session.displayName ?? "Admin";
+  if (!hasRequiredAdminMfa(admin.user)) redirect("/admin/security");
+  const displayName = admin.account.display_name || admin.user.fullName || admin.user.primaryEmailAddress?.emailAddress || "Admin";
   const initials = displayName
     .split(/\s+/)
     .filter(Boolean)
@@ -49,9 +44,9 @@ export default async function AdminShellLayout({ children }: { children: React.R
                 <span>{displayName}</span>
               </span>
             </Link>
-            <form action="/admin/api/logout" method="POST">
-              <button type="submit" className="admin-topbar__sign-out">Sign out</button>
-            </form>
+            <SignOutButton redirectUrl="/admin/login">
+              <button type="button" className="admin-topbar__sign-out">Sign out</button>
+            </SignOutButton>
           </div>
         </header>
         <main className="admin-main">

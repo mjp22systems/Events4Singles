@@ -14,7 +14,7 @@ const result = spawnSync(
     shell: process.platform === "win32",
     env: {
       ...process.env,
-      NODE_TLS_REJECT_UNAUTHORIZED: process.env.NODE_TLS_REJECT_UNAUTHORIZED ?? "0",
+      NODE_USE_SYSTEM_CA: process.env.NODE_USE_SYSTEM_CA ?? "1",
     },
   }
 );

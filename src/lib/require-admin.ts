@@ -1,12 +1,13 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { verifyAdminToken, SESSION_COOKIE } from "@/lib/admin-auth-edge";
+import { getClerkAdminContext, hasRequiredAdminMfa } from "@/lib/clerk-admin";
 
 export async function requireAdmin(): Promise<NextResponse | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE)?.value;
-  if (!token || !(await verifyAdminToken(token))) {
+  const admin = await getClerkAdminContext();
+  if (!admin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!hasRequiredAdminMfa(admin.user)) {
+    return NextResponse.json({ error: "Admin multi-factor authentication is required" }, { status: 403 });
   }
   return null;
 }
