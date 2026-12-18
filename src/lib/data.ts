@@ -40,6 +40,77 @@ const SUPPRESSED_PUBLIC_CITIES = new Set([
 ]);
 const SUPPRESSED_PUBLIC_CITY_SQL = "'tbc','national','online','no_location','international'";
 
+const PUBLIC_DATA_CACHE_TTL_SECONDS = 300;
+const PUBLIC_DATA_CACHE_PREFIX = "https://events4singles.com/__e4s-data-cache/v1/";
+const publicDataMemoryCache = new Map<string, { expiresAt: number; json: string }>();
+const publicDataInFlight = new Map<string, Promise<string>>();
+
+function getWorkerCache(): Cache | null {
+  const workerGlobals = globalThis as unknown as { caches?: { default?: Cache } };
+  return workerGlobals.caches?.default ?? null;
+}
+
+async function getCachedPublicData<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const memoryEntry = publicDataMemoryCache.get(key);
+  if (memoryEntry && memoryEntry.expiresAt > now) {
+    return JSON.parse(memoryEntry.json) as T;
+  }
+  if (memoryEntry) publicDataMemoryCache.delete(key);
+
+  const cache = getWorkerCache();
+  const cacheKey = new Request(`${PUBLIC_DATA_CACHE_PREFIX}${encodeURIComponent(key)}`);
+  if (cache) {
+    try {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const json = await cached.text();
+        publicDataMemoryCache.set(key, {
+          expiresAt: now + PUBLIC_DATA_CACHE_TTL_SECONDS * 1000,
+          json,
+        });
+        return JSON.parse(json) as T;
+      }
+    } catch {
+      // A cache miss or cache backend error must not prevent the D1 fallback.
+    }
+  }
+
+  const inFlight = publicDataInFlight.get(key);
+  if (inFlight) return JSON.parse(await inFlight) as T;
+
+  const loadPromise = (async () => {
+    const json = JSON.stringify(await load());
+    publicDataMemoryCache.set(key, {
+      expiresAt: Date.now() + PUBLIC_DATA_CACHE_TTL_SECONDS * 1000,
+      json,
+    });
+    if (cache) {
+      try {
+        await cache.put(
+          cacheKey,
+          new Response(json, {
+            headers: {
+              "Cache-Control": `public, max-age=${PUBLIC_DATA_CACHE_TTL_SECONDS}`,
+              "Content-Type": "application/json; charset=utf-8",
+            },
+          })
+        );
+      } catch {
+        // The in-isolate cache remains available if the edge cache rejects the write.
+      }
+    }
+    return json;
+  })();
+
+  publicDataInFlight.set(key, loadPromise);
+  try {
+    return JSON.parse(await loadPromise) as T;
+  } finally {
+    if (publicDataInFlight.get(key) === loadPromise) publicDataInFlight.delete(key);
+  }
+}
+
 function placeholders(values: unknown[]): string {
   return values.map(() => "?").join(", ");
 }
@@ -476,74 +547,73 @@ export interface BusinessDirectoryPager {
 }
 
 export async function getBusinessDirectoryPager(businessId: number): Promise<BusinessDirectoryPager> {
-  const db = await getD1();
-  const { results } = await db.prepare(`
-    WITH directory_candidates AS (
+  const [directory, currentBusiness] = await Promise.all([
+    getCachedPublicData<(BusinessDirectoryNeighbor & { normalized_name: string })[]>(
+      "business-directory-order",
+      async () => {
+        const db = await getD1();
+        const { results } = await db.prepare(`
+    WITH active_listing_counts AS (
+      SELECT business_id, COUNT(*) AS active_listing_count
+      FROM listings
+      WHERE status = 'active'
+      GROUP BY business_id
+    ),
+    directory_candidates AS (
       SELECT
         b.id,
         b.name,
         b.profile_slug,
         lower(trim(b.name)) AS normalized_name,
+        COALESCE(alc.active_listing_count, 0) AS active_listing_count,
         ROW_NUMBER() OVER (
           PARTITION BY lower(trim(b.name))
           ORDER BY
             CASE WHEN b.profile_slug IS NOT NULL AND trim(b.profile_slug) != '' THEN 0 ELSE 1 END,
             CASE WHEN b.advertiser_id IS NOT NULL THEN 0 ELSE 1 END,
-            (
-              SELECT COUNT(*)
-              FROM listings l
-              WHERE l.business_id = b.id AND l.status = 'active'
-            ) DESC,
+            COALESCE(alc.active_listing_count, 0) DESC,
             b.id ASC
         ) AS duplicate_rank
       FROM businesses b
+      LEFT JOIN active_listing_counts alc ON alc.business_id = b.id
       WHERE b.name IS NOT NULL
         AND trim(b.name) != ''
         AND COALESCE(b.status, 'active') = 'active'
         AND b.merged_into_business_id IS NULL
-    ),
-    directory AS (
-      SELECT
-        id,
-        name,
-        profile_slug,
-        normalized_name,
-        ROW_NUMBER() OVER (ORDER BY name COLLATE NOCASE ASC, id ASC) AS directory_position
-      FROM directory_candidates
-      WHERE duplicate_rank = 1
-    ),
-    current_position AS (
-      SELECT d.directory_position
-      FROM directory d
-      WHERE d.id = (
-        SELECT COALESCE(canonical.id, current_business.id)
-        FROM businesses current_business
-        LEFT JOIN directory canonical
-          ON canonical.normalized_name = lower(trim(current_business.name))
-        WHERE current_business.id = ?
-        LIMIT 1
-      )
     )
-    SELECT 'previous' AS direction, d.id, d.name, d.profile_slug
-    FROM directory d, current_position cp
-    WHERE d.directory_position = cp.directory_position - 1
-    UNION ALL
-    SELECT 'next' AS direction, d.id, d.name, d.profile_slug
-    FROM directory d, current_position cp
-    WHERE d.directory_position = cp.directory_position + 1
-  `).bind(businessId).all<BusinessDirectoryNeighbor & { direction: "previous" | "next" }>();
+    SELECT id, name, profile_slug, normalized_name
+    FROM directory_candidates
+    WHERE duplicate_rank = 1
+    ORDER BY name COLLATE NOCASE ASC, id ASC
+  `).bind().all<BusinessDirectoryNeighbor & { normalized_name: string }>();
+        return results;
+      }
+    ),
+    (async () => {
+      const db = await getD1();
+      return db.prepare("SELECT name FROM businesses WHERE id = ? LIMIT 1")
+        .bind(businessId)
+        .first<{ name: string | null }>();
+    })(),
+  ]);
+
+  const normalizedName = currentBusiness?.name?.trim().toLowerCase();
+  const currentIndex = directory.findIndex((business) =>
+    business.id === businessId || (normalizedName && business.normalized_name === normalizedName)
+  );
 
   return {
-    previous: results.find((row) => row.direction === "previous") ?? null,
-    next: results.find((row) => row.direction === "next") ?? null,
+    previous: currentIndex > 0 ? directory[currentIndex - 1] : null,
+    next: currentIndex >= 0 ? directory[currentIndex + 1] ?? null : null,
   };
 }
 
 // ── Categories ────────────────────────────────────────────────────────────────
 
 export async function getAllCategories(): Promise<Category[]> {
-  const db = await getD1();
-  const { results } = await db.prepare(`
+  return getCachedPublicData("all-categories", async () => {
+    const db = await getD1();
+    const { results } = await db.prepare(`
     SELECT c.slug, c.label, c.parent_slug,
            c.description, c.seo_title, c.seo_description, c.seo_intro, c.hero_image_url,
            COUNT(DISTINCT l.id) AS listing_count
@@ -555,33 +625,34 @@ export async function getAllCategories(): Promise<Category[]> {
     WHERE COALESCE(c.status, 'active') = 'active'
     GROUP BY c.slug
     ORDER BY COALESCE(c.sort_order, 999), listing_count DESC, c.label COLLATE NOCASE ASC
-  `).bind().all<{
-    slug: string; label: string | null; parent_slug: string | null;
-    description: string | null; seo_title: string | null; seo_description: string | null; seo_intro: string | null; hero_image_url: string | null; listing_count: number;
-  }>();
+    `).bind().all<{
+      slug: string; label: string | null; parent_slug: string | null;
+      description: string | null; seo_title: string | null; seo_description: string | null; seo_intro: string | null; hero_image_url: string | null; listing_count: number;
+    }>();
 
-  const categories = results
-    .filter((r) => !SUPPRESSED_CATEGORIES.has(r.slug) && !r.parent_slug && r.listing_count > 0)
-    .map((r) => ({ ...r, label: r.label || slugToLabel(r.slug) }));
+    const categories = results
+      .filter((r) => !SUPPRESSED_CATEGORIES.has(r.slug) && !r.parent_slug && r.listing_count > 0)
+      .map((r) => ({ ...r, label: r.label || slugToLabel(r.slug) }));
 
-  const present = new Set(categories.map((category) => category.slug));
-  for (const canonicalCategory of CANONICAL_CATEGORY_REPAIRS) {
-    if (present.has(canonicalCategory.slug) || canonicalCategory.parent_slug) continue;
+    const present = new Set(categories.map((category) => category.slug));
+    for (const canonicalCategory of CANONICAL_CATEGORY_REPAIRS) {
+      if (present.has(canonicalCategory.slug) || canonicalCategory.parent_slug) continue;
 
-    const listingCount = await countActiveListingsForCategorySlugs([
-      canonicalCategory.slug,
-      ...categoryScopeAliases(canonicalCategory.slug),
-    ]);
-    categories.push(canonicalCategoryToCategory(canonicalCategory, listingCount));
-    present.add(canonicalCategory.slug);
-  }
+      const listingCount = await countActiveListingsForCategorySlugs([
+        canonicalCategory.slug,
+        ...categoryScopeAliases(canonicalCategory.slug),
+      ]);
+      categories.push(canonicalCategoryToCategory(canonicalCategory, listingCount));
+      present.add(canonicalCategory.slug);
+    }
 
-  return categories.sort((a, b) => {
-    const aOrder = CANONICAL_CATEGORY_BY_SLUG.get(a.slug)?.sort_order ?? 999;
-    const bOrder = CANONICAL_CATEGORY_BY_SLUG.get(b.slug)?.sort_order ?? 999;
-    if (aOrder !== bOrder) return aOrder - bOrder;
-    if (b.listing_count !== a.listing_count) return b.listing_count - a.listing_count;
-    return a.label.localeCompare(b.label);
+    return categories.sort((a, b) => {
+      const aOrder = CANONICAL_CATEGORY_BY_SLUG.get(a.slug)?.sort_order ?? 999;
+      const bOrder = CANONICAL_CATEGORY_BY_SLUG.get(b.slug)?.sort_order ?? 999;
+      if (aOrder !== bOrder) return aOrder - bOrder;
+      if (b.listing_count !== a.listing_count) return b.listing_count - a.listing_count;
+      return a.label.localeCompare(b.label);
+    });
   });
 }
 
@@ -644,8 +715,9 @@ export async function getSubcategoriesForCategory(parentDbSlug: string): Promise
 // ── Cities ────────────────────────────────────────────────────────────────────
 
 export async function getAllCities(): Promise<City[]> {
-  const db = await getD1();
-  const { results } = await db.prepare(`
+  return getCachedPublicData("all-cities", async () => {
+    const db = await getD1();
+    const { results } = await db.prepare(`
     SELECT p.city_slug AS slug, ci.label, ci.state, ci.seo_title, ci.seo_description,
            COUNT(DISTINCT p.listing_id) AS listing_count
     FROM listing_placements p
@@ -654,10 +726,11 @@ export async function getAllCities(): Promise<City[]> {
     WHERE p.city_slug IS NOT NULL
     GROUP BY p.city_slug
     ORDER BY listing_count DESC
-  `).bind().all<{ slug: string; label: string | null; state: string | null; seo_title: string | null; seo_description: string | null; listing_count: number }>();
-  return results
-    .filter((r) => !SUPPRESSED_PUBLIC_CITIES.has(r.slug) && r.listing_count > 0)
-    .map((r) => ({ ...r, label: r.label || slugToLabel(r.slug) }));
+    `).bind().all<{ slug: string; label: string | null; state: string | null; seo_title: string | null; seo_description: string | null; listing_count: number }>();
+    return results
+      .filter((r) => !SUPPRESSED_PUBLIC_CITIES.has(r.slug) && r.listing_count > 0)
+      .map((r) => ({ ...r, label: r.label || slugToLabel(r.slug) }));
+  });
 }
 
 export async function getCitiesForCategory(categoryDbSlug: string): Promise<City[]> {
