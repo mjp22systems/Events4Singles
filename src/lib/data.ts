@@ -301,8 +301,9 @@ export async function getListingsForPage(
 }
 
 export async function getFeaturedListings(limit = 6): Promise<Listing[]> {
-  const db = await getD1();
-  const { results } = await db.prepare(`
+  return getCachedPublicData(`featured-listings:${limit}`, async () => {
+    const db = await getD1();
+    const { results } = await db.prepare(`
     SELECT l.id, l.title, l.tagline, l.description, l.promo,
            l.phone, l.mobile, l.email, l.web, l.image_url,
            l.location, l.location_city, l.location_state,
@@ -325,8 +326,9 @@ export async function getFeaturedListings(limit = 6): Promise<Listing[]> {
       l.confidence_score DESC,
       COALESCE(b.name, l.title) COLLATE NOCASE ASC
     LIMIT ?
-  `).bind(limit).all<Listing>();
-  return results;
+    `).bind(limit).all<Listing>();
+    return results;
+  });
 }
 
 export async function getAllFeaturedListings(limit = 200): Promise<Listing[]> {
@@ -1546,20 +1548,25 @@ export async function getUpcomingEvents(
   paid?: "free" | "paid",
   organiserId?: string,
 ): Promise<PublicEvent[]> {
-  const db = await getD1();
-  const now = new Date().toISOString();
-  const conditions = ["status = 'approved'", "starts_at >= ?"];
-  const params: (string | number)[] = [now];
-  if (city) { conditions.push("city = ?"); params.push(city); }
-  if (category) { conditions.push("category = ?"); params.push(category); }
-  if (paid === "free") { conditions.push("(price_min = 0 OR price_min IS NULL)"); }
-  if (paid === "paid") { conditions.push("price_min > 0"); }
-  if (organiserId) { conditions.push("account_id = ?"); params.push(organiserId); }
-  const { results } = await db
-    .prepare(`SELECT ${PUBLIC_EVENT_LIST_FIELDS} FROM events WHERE ${conditions.join(" AND ")} ORDER BY starts_at ASC LIMIT ?`)
-    .bind(...params, limit)
-    .all<PublicEvent>();
-  return results;
+  const load = async (): Promise<PublicEvent[]> => {
+    const db = await getD1();
+    const now = new Date().toISOString();
+    const conditions = ["status = 'approved'", "starts_at >= ?"];
+    const params: (string | number)[] = [now];
+    if (city) { conditions.push("city = ?"); params.push(city); }
+    if (category) { conditions.push("category = ?"); params.push(category); }
+    if (paid === "free") { conditions.push("(price_min = 0 OR price_min IS NULL)"); }
+    if (paid === "paid") { conditions.push("price_min > 0"); }
+    if (organiserId) { conditions.push("account_id = ?"); params.push(organiserId); }
+    const { results } = await db
+      .prepare(`SELECT ${PUBLIC_EVENT_LIST_FIELDS} FROM events WHERE ${conditions.join(" AND ")} ORDER BY starts_at ASC LIMIT ?`)
+      .bind(...params, limit)
+      .all<PublicEvent>();
+    return results;
+  };
+
+  if (organiserId || city || category || paid) return load();
+  return getCachedPublicData(`upcoming-events:${limit}`, load);
 }
 
 export async function getPublicEventOrganisers(): Promise<PublicEventOrganiser[]> {
