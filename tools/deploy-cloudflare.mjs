@@ -85,7 +85,8 @@ run("npm", ["run", "build:cf"]);
 if (!process.env.E2E_BASE_URL) {
   run("node", ["tools/prepare-local-d1-smoke.mjs"]);
 }
-run("npm", ["run", "smoke:admin"], process.env.E2E_BASE_URL
-  ? {}
-  : { E4S_ADMIN_SMOKE_MODE: "unauthenticated" });
+run("npm", ["run", "smoke:admin"],
+  !process.env.E2E_BASE_URL && !process.env.E2E_ADMIN_STORAGE_STATE
+    ? { E4S_ADMIN_SMOKE_MODE: "unauthenticated" }
+    : {});
 run("npx", ["wrangler", "deploy"]);
