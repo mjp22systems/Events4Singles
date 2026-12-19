@@ -1,6 +1,7 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { isUnauthenticatedAdminSmokeMode } from "@/lib/admin-smoke-mode";
 
 async function handleRedirects(req: NextRequest): Promise<NextResponse> {
   const { pathname } = new URL(req.url);
@@ -38,6 +39,13 @@ const clerkProtectedMiddleware = clerkMiddleware(async (_auth, req) => handleRed
 // Next 16 proxy.ts packaging. proxy.ts builds locally but fails Cloudflare deploy.
 export default function middleware(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = new URL(req.url);
+  if (
+    isUnauthenticatedAdminSmokeMode() &&
+    (pathname.startsWith("/admin") || pathname.startsWith("/api/admin"))
+  ) {
+    return handleRedirects(req);
+  }
+
   if (
     pathname.startsWith("/portal") ||
     pathname.startsWith("/api/portal") ||

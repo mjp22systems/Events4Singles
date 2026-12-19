@@ -1,26 +1,21 @@
 import { expect, test } from "@playwright/test";
-import { SignJWT } from "jose";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+const ADMIN_STORAGE_STATE = process.env.E2E_ADMIN_STORAGE_STATE;
 
-const SESSION_COOKIE = "e4s_admin_session";
-const BASE_URL = process.env.E2E_BASE_URL ?? "http://localhost:10400";
+test.describe("Admin access protection", () => {
+  test("anonymous admin pages redirect to sign-in", async ({ request }) => {
+    for (const path of ["/admin/dashboard", "/admin/users"]) {
+      const response = await request.get(path, { maxRedirects: 0 });
+      expect(response.status(), `${path} should redirect`).toBe(307);
+      expect(new URL(response.headers().location, "http://localhost").pathname).toBe("/admin/login");
+    }
+  });
 
-function loadLocalEnv(name: string) {
-  if (process.env[name]) return process.env[name];
-  const envPath = join(process.cwd(), ".env.local");
-  if (!existsSync(envPath)) return undefined;
-  const match = readFileSync(envPath, "utf8").match(new RegExp(`^${name}=(.*)$`, "m"));
-  return match?.[1]?.trim();
-}
-
-async function signAdminToken(secret: string) {
-  return new SignJWT({ role: "admin" })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime(Math.floor(Date.now() / 1000) + 8 * 60 * 60)
-    .sign(new TextEncoder().encode(secret));
-}
+  test("anonymous admin API requests are rejected", async ({ request }) => {
+    const response = await request.get("/admin/api/settings");
+    expect(response.status()).toBe(401);
+    expect(await response.json()).toMatchObject({ error: "Unauthorized" });
+  });
+});
 
 const ADMIN_ROUTES = [
   { path: "/admin/dashboard", heading: "Dashboard" },
@@ -45,35 +40,8 @@ const ADMIN_ROUTES = [
 test.describe("Admin console smoke", () => {
   test.describe.configure({ mode: "serial" });
   test.setTimeout(45_000);
-
-  test.beforeEach(async ({ page }) => {
-    const password = process.env.ADMIN_SMOKE_PASSWORD;
-    const sessionSecret = loadLocalEnv("ADMIN_SESSION_SECRET");
-
-    if (password) {
-      const response = await page.request.post("/admin/api/login", {
-        data: { password },
-      });
-      expect(response.ok()).toBeTruthy();
-      return;
-    }
-
-    if (!sessionSecret) {
-      throw new Error("ADMIN_SMOKE_PASSWORD or ADMIN_SESSION_SECRET is required for admin smoke tests.");
-    }
-
-    const url = new URL(BASE_URL);
-    await page.context().addCookies([{
-      name: SESSION_COOKIE,
-      value: await signAdminToken(sessionSecret),
-      domain: url.hostname,
-      path: "/",
-      httpOnly: true,
-      secure: url.protocol === "https:",
-      sameSite: "Lax",
-      expires: Math.floor(Date.now() / 1000) + 8 * 60 * 60,
-    }]);
-  });
+  test.skip(!ADMIN_STORAGE_STATE, "Set E2E_ADMIN_STORAGE_STATE to run authenticated admin UI smoke checks.");
+  test.use({ storageState: ADMIN_STORAGE_STATE ?? { cookies: [], origins: [] } });
 
   for (const route of ADMIN_ROUTES) {
     test(`${route.path} loads`, async ({ page }) => {
