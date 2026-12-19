@@ -1,10 +1,13 @@
 import { currentUser } from "@clerk/nextjs/server";
 import { getAdminAccountByClerkUserId, type AdminAccountProfile } from "@/lib/admin-db";
+import { isUnauthenticatedAdminSmokeMode } from "@/lib/admin-smoke-mode";
 
 export async function getClerkAdminContext(): Promise<{
   user: NonNullable<Awaited<ReturnType<typeof currentUser>>>;
   account: AdminAccountProfile;
 } | null> {
+  if (isUnauthenticatedAdminSmokeMode()) return null;
+
   const user = await currentUser();
   if (!user) return null;
   const account = await getAdminAccountByClerkUserId(user.id);

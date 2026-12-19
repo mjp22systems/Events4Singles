@@ -60,12 +60,13 @@ if (!token || !account) {
   process.exit(1);
 }
 
-function run(command, args) {
+function run(command, args, envOverrides = {}) {
   const result = spawnSync(command, args, {
     stdio: "inherit",
     shell: process.platform === "win32",
     env: {
       ...process.env,
+      ...envOverrides,
       CLOUDFLARE_API_TOKEN: token,
       CLOUDFLARE_ACCOUNT_ID: account,
       E4S_NEXT_BUILD_CPUS: process.env.E4S_NEXT_BUILD_CPUS ?? "1",
@@ -84,5 +85,7 @@ run("npm", ["run", "build:cf"]);
 if (!process.env.E2E_BASE_URL) {
   run("node", ["tools/prepare-local-d1-smoke.mjs"]);
 }
-run("npm", ["run", "smoke:admin"]);
+run("npm", ["run", "smoke:admin"], process.env.E2E_BASE_URL
+  ? {}
+  : { E4S_ADMIN_SMOKE_MODE: "unauthenticated" });
 run("npx", ["wrangler", "deploy"]);

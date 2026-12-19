@@ -26,7 +26,11 @@ The deploy script refuses to run unless:
 - local `main` exactly matches `origin/main`
 - build and admin smoke checks pass
 
-When `E2E_BASE_URL` is not set, admin smoke runs against a local dev server. The deploy script prepares a synthetic local D1 smoke database first:
+When `E2E_BASE_URL` is not set, the deploy script prepares a synthetic local D1 smoke database and runs anonymous admin access checks against a local dev server. A development-only mode skips Clerk middleware for admin routes and makes admin identity resolution return no user; it cannot grant access and is disabled when `NODE_ENV` is `production`.
+
+The same smoke suite checks that unauthenticated admin pages redirect to `/admin/login` and admin APIs return `401`. The authenticated admin UI checks remain available when `E2E_ADMIN_STORAGE_STATE` points to a local Playwright storage-state file for a Clerk test admin. Keep that file outside Git and use a dedicated Clerk Development instance; never use production session state for local smoke tests.
+
+The deploy script prepares the synthetic local D1 smoke database with:
 
 ```powershell
 npm run d1:prepare:local-smoke
